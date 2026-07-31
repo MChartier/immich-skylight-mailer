@@ -1,4 +1,4 @@
-import { AlbumResponseDto, AssetResponseDto, downloadAsset, getAllAlbums, getAlbumInfo, init } from "@immich/sdk";
+import { AlbumResponseDto, AssetResponseDto, downloadAsset, getAllAlbums, init, searchAssets } from "@immich/sdk";
 
 const rawBaseUrl = process.env.IMMICH_BASE_URL!;
 const apiKey = process.env.IMMICH_API_KEY!;
@@ -34,8 +34,32 @@ export async function findAlbumIdByName(name: string): Promise<string> {
  * @returns An array of assets in the album.
  */
 export async function listAlbumAssets(albumId: string): Promise<ImmichAsset[]> {
-  const album: AlbumResponseDto = await getAlbumInfo({ id: albumId });
-  return album.assets ?? [];
+  const assets: ImmichAsset[] = [];
+  let page = 1;
+
+  while (true) {
+    const result = await searchAssets({
+      metadataSearchDto: {
+        albumIds: [albumId],
+        page,
+        size: 1000,
+        withExif: true
+      }
+    });
+
+    assets.push(...result.assets.items);
+
+    const nextPage = result.assets.nextPage;
+    if (nextPage === null) {
+      return assets;
+    }
+
+    const parsedNextPage = Number(nextPage);
+    if (!Number.isInteger(parsedNextPage) || parsedNextPage <= page) {
+      throw new Error(`Immich returned an invalid next page: "${nextPage}"`);
+    }
+    page = parsedNextPage;
+  }
 }
 
 /**
