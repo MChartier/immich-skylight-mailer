@@ -1,0 +1,19 @@
+name: Test mailer
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t skylight-mailer:test .
+      - name: Test the packaged application against local fixtures
+        run: docker run --rm --network none -v "$PWD/test:/app/test:ro" skylight-mailer:test npm test

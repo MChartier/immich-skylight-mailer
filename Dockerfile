@@ -15,6 +15,7 @@ RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
+COPY public ./public
 RUN npm run build && npm prune --omit=dev
 
 # Create state dir
