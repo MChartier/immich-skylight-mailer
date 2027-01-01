@@ -1,86 +1,69 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { config } from "./config.js";
 
-const STATE_DIR = process.env.STATE_DIR || "/app/state";
-const STATE_FILE = join(STATE_DIR, "sent.json");
+const ledger = join(config.stateDir, "sent.json");
 
 export type SentState = {
-  assetRecipients: Record<string, Record<string, string>>; // assetId -> recipient email -> ISO date sent
+  assetRecipients: Record<string, Record<string, string>>;
 };
 
-/**
- * Ensures the state directory and file exist.
- */
-function ensure() {
-  if (!existsSync(STATE_DIR)) mkdirSync(STATE_DIR, { recursive: true });
-  if (!existsSync(STATE_FILE)) writeFileSync(STATE_FILE, JSON.stringify({ assetRecipients: {} }, null, 2));
+export function writeJson(path: string, data: unknown) {
+  mkdirSync(config.stateDir, { recursive: true });
+  const temp = `${path}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(data), { mode: 0o600 });
+    renameSync(temp, path);
+  } finally {
+    rmSync(temp, { force: true });
+  }
 }
 
-/**
- * Loads the sent state from the state file.
- * @returns The loaded state from the state file.
- */
-export function loadState(recipients: string[]): SentState {
-  ensure();
-  const raw = JSON.parse(readFileSync(STATE_FILE, "utf-8")) as unknown;
-  const { state, mutated } = migrateState(raw, recipients);
-  if (mutated) saveState(state);
-  return state;
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/**
- * Saves the sent state to the state file.
- * @param state The state to save to the state file.
- */
+function timestamps(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every(t => typeof t === "string" && t.length > 0);
+}
+
+export function loadState(): SentState {
+  if (!existsSync(ledger)) {
+    const state = { assetRecipients: {} };
+    saveState(state);
+    return state;
+  }
+
+  const raw: unknown = JSON.parse(readFileSync(ledger, "utf8"));
+  if (isRecord(raw)) {
+    const records = raw.assetRecipients;
+    if (isRecord(records) && Object.values(records).every(timestamps)) {
+      return { assetRecipients: records as SentState["assetRecipients"] };
+    }
+    if (!("assetRecipients" in raw) && timestamps(raw.sentAssetIds)) {
+      const state: SentState = { assetRecipients: {} };
+      for (const [id, timestamp] of Object.entries(raw.sentAssetIds)) {
+        state.assetRecipients[id] = Object.fromEntries(config.recipients.map(to => [to, timestamp]));
+      }
+      saveState(state);
+      return state;
+    }
+  }
+  // An empty fallback here would resend the entire album.
+  throw new Error("Invalid delivery records in sent.json");
+}
+
 export function saveState(state: SentState) {
-  writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  writeJson(ledger, state);
 }
 
-export function hasAssetBeenSent(state: SentState, assetId: string, recipient: string): boolean {
-  return Boolean(state.assetRecipients[assetId]?.[recipient]);
+export function hasAssetBeenSent(state: SentState, assetId: string, recipient: string) {
+  return Object.hasOwn(state.assetRecipients, assetId) &&
+    Object.hasOwn(state.assetRecipients[assetId], recipient);
 }
 
 export function markAssetSent(state: SentState, assetId: string, recipient: string, timestamp: string) {
-  if (!state.assetRecipients[assetId]) state.assetRecipients[assetId] = {};
+  if (!Object.hasOwn(state.assetRecipients, assetId)) state.assetRecipients[assetId] = {};
   state.assetRecipients[assetId][recipient] = timestamp;
-}
-
-function migrateState(raw: unknown, recipients: string[]): { state: SentState; mutated: boolean } {
-  const initial: SentState = { assetRecipients: {} };
-
-  if (!raw || typeof raw !== "object") return { state: initial, mutated: false };
-
-  const candidate = raw as Record<string, unknown>;
-
-  if (typeof candidate.assetRecipients === "object" && candidate.assetRecipients !== null) {
-    const assetRecipients: SentState["assetRecipients"] = {};
-    for (const [assetId, value] of Object.entries(candidate.assetRecipients as Record<string, unknown>)) {
-      if (!value || typeof value !== "object") continue;
-      const perRecipient: Record<string, string> = {};
-      for (const [email, timestamp] of Object.entries(value as Record<string, unknown>)) {
-        if (typeof timestamp === "string" && timestamp) {
-          perRecipient[email] = timestamp;
-        }
-      }
-      if (Object.keys(perRecipient).length > 0) {
-        assetRecipients[assetId] = perRecipient;
-      }
-    }
-    return { state: { assetRecipients }, mutated: false };
-  }
-
-  if (typeof candidate.sentAssetIds === "object" && candidate.sentAssetIds !== null) {
-    const assetRecipients: SentState["assetRecipients"] = {};
-    for (const [assetId, timestamp] of Object.entries(candidate.sentAssetIds as Record<string, unknown>)) {
-      if (typeof timestamp !== "string" || !timestamp) continue;
-      const perRecipient: Record<string, string> = {};
-      for (const email of recipients) {
-        perRecipient[email] = timestamp;
-      }
-      assetRecipients[assetId] = perRecipient;
-    }
-    return { state: { assetRecipients }, mutated: true };
-  }
-
-  return { state: initial, mutated: false };
 }

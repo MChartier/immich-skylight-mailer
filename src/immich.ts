@@ -1,17 +1,14 @@
-import { AlbumResponseDto, AssetResponseDto, downloadAsset, getAllAlbums, init, searchAssets } from "@immich/sdk";
+import { AlbumResponseDto, AssetMediaSize, AssetResponseDto, downloadAsset, getAllAlbums, init, searchAssets, viewAsset } from "@immich/sdk";
+import { config } from "./config.js";
 
-const rawBaseUrl = process.env.IMMICH_BASE_URL!;
-const apiKey = process.env.IMMICH_API_KEY!;
-const albumName = process.env.IMMICH_ALBUM_NAME!;
+init({ baseUrl: ensureApiBaseUrl(config.immichUrl), apiKey: config.apiKey });
 
-// Verify required env vars
-if (!rawBaseUrl || !apiKey || !albumName) {
-  throw new Error("Missing IMMICH_BASE_URL or IMMICH_API_KEY or IMMICH_ALBUM_NAME");
+export function thumbnail(id: string) {
+  return viewAsset({ id, size: AssetMediaSize.Thumbnail }, {
+    signal: AbortSignal.timeout(10000),
+    redirect: "error"
+  });
 }
-
-const baseUrl = ensureApiBaseUrl(rawBaseUrl);
-
-init({ baseUrl, apiKey });
 
 export type ImmichAsset = AssetResponseDto;
 

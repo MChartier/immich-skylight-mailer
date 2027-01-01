@@ -1,9 +1,5 @@
 import sharp from "sharp";
-
-const targetWidth = Number(process.env.TARGET_WIDTH || 1280);
-const targetHeight = Number(process.env.TARGET_HEIGHT || 800);
-const jpegQuality = Number(process.env.JPEG_QUALITY || 85);
-const stripMetadata = process.env.STRIP_METADATA === "1";
+import { config } from "./config.js";
 
 /**
  * Converts an image buffer to a JPEG buffer with specific settings.
@@ -15,12 +11,13 @@ export async function toFrameJpeg(input: Buffer): Promise<Buffer> {
 
   // Resize to fit within target frame; keep aspect; no upscaling
   img = img.resize({
-    width: targetWidth,
-    height: targetHeight,
+    width: config.width,
+    height: config.height,
     fit: "inside",
     withoutEnlargement: true
   });
 
-  if (stripMetadata) img = img.withMetadata({ orientation: undefined }); // drop metadata
-  return img.jpeg({ quality: jpegQuality, mozjpeg: true }).toBuffer();
+  // Preserve the existing conversion behavior. See the STRIP_METADATA note in README.
+  if (config.stripMetadata) img = img.withMetadata({ orientation: undefined });
+  return img.jpeg({ quality: config.quality, mozjpeg: true }).toBuffer();
 }
